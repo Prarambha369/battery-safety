@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.2: 2027-01
+
+- No more `sudo`: limits are now set by a root-owned helper that you install once (see the README) and the extension runs with `pkexec`. Required by the extensions.gnome.org review.
+- The menu says so when the helper is missing.
+- Removed *Open TLP battery report*. Run `tlp-stat -b` as root in a terminal instead.
+- A running password prompt is cancelled cleanly when the extension is disabled.
+
 ## v2.1: 2026-11
 
 - Disconnect the menu's open-state signal explicitly on disable, as the extensions.gnome.org review guidelines require (flagged by the Shexli analyzer).

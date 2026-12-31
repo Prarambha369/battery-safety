@@ -1,0 +1,43 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Root helper for the Battery Safety GNOME Shell extension, run through pkexec.
+# Usage: battery-safety-helper START STOP
+set -eu
+
+die() {
+    echo "$1" >&2
+    exit "${2:-1}"
+}
+
+[ $# -eq 2 ] || die "usage: battery-safety-helper START STOP" 2
+for v in "$1" "$2"; do
+    case "$v" in ''|*[!0-9]*|????*) die "thresholds must be numbers from 0 to 100" 2;; esac
+    [ "$v" -le 100 ] || die "thresholds must be numbers from 0 to 100" 2
+done
+[ "$1" -lt "$2" ] || die "start must be lower than stop" 2
+command -v tlp >/dev/null || die "TLP is not installed"
+
+tlp setcharge "$1" "$2"
+
+# TLP's config keys are BAT0 or BAT1, and which one a laptop reads depends on
+# its vendor driver, so ask TLP for the key of the battery it just changed.
+k=$({ set +eu
+      for lib in /usr/share/tlp/tlp-func-base /usr/share/tlp/func.d/[0-9][0-9]*; do . "$lib" || exit 1; done
+      select_batdrv && batdrv_select_battery DEF && printf '%s' "$_bt_cfg_bat"; } 2>/dev/null) || k=""
+case "$k" in
+    BAT0|BAT1) ;;
+    *) if [ -e /sys/class/power_supply/BAT0 ]; then k=BAT0; else k=BAT1; fi ;;
+esac
+
+mkdir -p /etc/tlp.d
+cat > /etc/tlp.d/99-battery-safety.conf <<CONF
+# Managed by the Battery Safety GNOME Shell extension.
+# Delete this file to return to your own TLP configuration.
+START_CHARGE_THRESH_$k=$1
+STOP_CHARGE_THRESH_$k=$2
+CONF
+
+# /etc/tlp.conf is read after the drop-ins, so its thresholds win at next boot.
+if grep -Eq "^[[:space:]]*(START|STOP)_CHARGE_THRESH_$k=" /etc/tlp.conf 2>/dev/null; then
+    echo "tlp-conf-overrides"
+fi

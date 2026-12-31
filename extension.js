@@ -14,16 +14,16 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {
     PRESETS, START_VALUES, STOP_VALUES, SYSFS_ATTRS,
     pickBattery, parseBattery, matchPreset, normaliseThresholds,
-    buildApplyArgv, formatRange, OVERRIDE_MARKER,
+    buildApplyArgv, formatRange, OVERRIDE_MARKER, HELPER_PATH,
 } from './lib/battery.js';
 
 Gio._promisify(Gio.File.prototype, 'load_contents_async');
 Gio._promisify(Gio.File.prototype, 'enumerate_children_async');
-Gio._promisify(Gio.FileEnumerator.prototype, 'next_files_async');
 Gio._promisify(Gio.Subprocess.prototype, 'communicate_utf8_async');
 
 const POWER_SUPPLY = '/sys/class/power_supply';
 const TITLE = 'Battery Safety';
+const SETUP_URL = 'https://github.com/Prarambha369/battery-safety#one-time-setup';
 
 async function readText(path) {
     try {
@@ -36,16 +36,12 @@ async function readText(path) {
 
 async function findBattery() {
     const dir = Gio.File.new_for_path(POWER_SUPPLY);
-    let names = [];
+    const names = [];
     try {
         const iter = await dir.enumerate_children_async('standard::name',
             Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, null);
-        for (;;) {
-            const infos = await iter.next_files_async(32, GLib.PRIORITY_DEFAULT, null);
-            if (infos.length === 0)
-                break;
-            names.push(...infos.map(i => i.get_name()));
-        }
+        for await (const info of iter)
+            names.push(info.get_name());
     } catch {
         return null;
     }
@@ -65,15 +61,23 @@ async function readBattery(name) {
     return parseBattery(raw);
 }
 
-async function run(argv) {
+async function run(argv, cancellable) {
+    let cancelId = 0;
     try {
         const proc = Gio.Subprocess.new(argv,
             Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE);
-        const [stdout, stderr] = await proc.communicate_utf8_async(null, null);
-        return {ok: proc.get_successful(), status: proc.get_exit_status(),
-            stdout: stdout ?? '', stderr: stderr ?? ''};
+        // Closes a pending password prompt; a helper already running as root finishes.
+        cancelId = cancellable.connect(() => proc.force_exit());
+        const [stdout, stderr] = await proc.communicate_utf8_async(null, cancellable);
+        return {
+            ok: proc.get_successful(), status: proc.get_exit_status(),
+            stdout: stdout ?? '', stderr: stderr ?? '',
+        };
     } catch (e) {
         return {ok: false, status: -1, stdout: '', stderr: e.message};
+    } finally {
+        if (cancelId)
+            cancellable.disconnect(cancelId);
     }
 }
 
@@ -87,6 +91,8 @@ class BatterySafetyIndicator extends PanelMenu.Button {
         this._battery = null;
         this._state = null;
         this._busy = false;
+        this._helperInstalled = false;
+        this._cancellable = new Gio.Cancellable();
 
         this._gicons = {
             protected: Gio.FileIcon.new(extension.dir.resolve_relative_path('icons/battery-safety-symbolic.svg')),
@@ -122,6 +128,12 @@ class BatterySafetyIndicator extends PanelMenu.Button {
 
         this._limitItem = this._infoItem();
 
+        this._setupItem = new PopupMenu.PopupMenuItem('Helper not installed: open setup guide');
+        this._setupItem.visible = false;
+        this._setupItem.connect('activate', () => Gio.AppInfo.launch_default_for_uri(
+            SETUP_URL, global.create_app_launch_context(0, -1)));
+        this.menu.addMenuItem(this._setupItem);
+
         this._presetItems = new Map();
         for (const preset of PRESETS) {
             const item = new PopupMenu.PopupMenuItem(preset.label);
@@ -145,12 +157,6 @@ class BatterySafetyIndicator extends PanelMenu.Button {
             this._stopMenu.menu.addMenuItem(item);
         }
         this.menu.addMenuItem(this._stopMenu);
-
-        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-
-        const statusItem = new PopupMenu.PopupMenuItem('Open TLP battery report');
-        statusItem.connect('activate', () => this._openReport());
-        this.menu.addMenuItem(statusItem);
     }
 
     _infoItem() {
@@ -178,9 +184,11 @@ class BatterySafetyIndicator extends PanelMenu.Button {
             if (!this._battery)
                 this._battery = await findBattery();
             const state = this._battery ? await readBattery(this._battery) : null;
-            if (this._destroyed || generation !== this._refreshGeneration)
+            const helperInstalled = await readText(HELPER_PATH) !== undefined;
+            if (this._cancellable.is_cancelled() || generation !== this._refreshGeneration)
                 return;
             this._state = state;
+            this._helperInstalled = helperInstalled;
             this._render();
         } catch (e) {
             console.error(`${TITLE}: refresh failed: ${e}`);
@@ -189,6 +197,7 @@ class BatterySafetyIndicator extends PanelMenu.Button {
 
     _render() {
         const s = this._state;
+        this._setupItem.visible = !this._helperInstalled;
         if (!s) {
             this._chargeItem.label.text = 'No battery found';
             for (const item of [this._healthItem, this._tempItem, this._cyclesItem])
@@ -230,21 +239,22 @@ class BatterySafetyIndicator extends PanelMenu.Button {
         this._icon.gicon = isProtected ? this._gicons.protected : this._gicons.unprotected;
     }
 
-    _setControlsSensitive(sensitive) {
+    _setControlsSensitive(supported) {
+        const sensitive = supported && this._helperInstalled && !this._busy;
         for (const item of this._presetItems.values())
-            item.setSensitive(sensitive && !this._busy);
-        this._startMenu.setSensitive(sensitive && !this._busy);
-        this._stopMenu.setSensitive(sensitive && !this._busy);
+            item.setSensitive(sensitive);
+        this._startMenu.setSensitive(sensitive);
+        this._stopMenu.setSensitive(sensitive);
     }
 
     async _apply(start, stop, label = null) {
-        if (this._busy || !this._state || !this._battery)
+        if (this._busy || !this._state)
             return;
 
         let values, argv;
         try {
             values = normaliseThresholds(start, stop, this._state.supportsStart);
-            argv = buildApplyArgv(values.start, values.stop, this._battery);
+            argv = buildApplyArgv(values.start, values.stop);
         } catch (e) {
             Main.notify(TITLE, e.message);
             return;
@@ -252,9 +262,9 @@ class BatterySafetyIndicator extends PanelMenu.Button {
 
         this._busy = true;
         this._setControlsSensitive(false);
-        const result = await run(argv);
+        const result = await run(argv, this._cancellable);
         this._busy = false;
-        if (this._destroyed)
+        if (this._cancellable.is_cancelled())
             return;
 
         if (result.ok) {
@@ -263,37 +273,15 @@ class BatterySafetyIndicator extends PanelMenu.Button {
             Main.notify(TITLE, result.stdout.includes(OVERRIDE_MARKER)
                 ? `${msg}. Applied until reboot: /etc/tlp.conf sets its own thresholds, which take precedence.`
                 : msg);
-        } else if (result.status === 126 || result.status === 127) {
-            // pkexec: authorization dismissed or not obtained.
-        } else {
+        } else if (result.status !== 126) { // 126: password prompt dismissed
             const detail = result.stderr.trim().split('\n').pop() || `exit status ${result.status}`;
             Main.notify(TITLE, `Could not change charge limit: ${detail}`);
         }
         await this._refresh();
     }
 
-    _openReport() {
-        // tlp-stat -b needs root; sudo prompts inside the terminal only.
-        const cmd = 'sudo tlp-stat -b; echo; read -r -p "Press Enter to close…" _';
-        const terminals = [
-            ['ptyxis', '--'], ['kgx', '--'], ['gnome-terminal', '--'],
-            ['kitty'], ['alacritty', '-e'], ['foot'], ['xterm', '-e'],
-        ];
-        for (const [bin, ...flags] of terminals) {
-            if (GLib.find_program_in_path(bin)) {
-                try {
-                    Gio.Subprocess.new([bin, ...flags, 'bash', '-c', cmd], Gio.SubprocessFlags.NONE);
-                    return;
-                } catch (e) {
-                    console.error(`${TITLE}: failed to launch ${bin}: ${e}`);
-                }
-            }
-        }
-        Main.notify(TITLE, 'No supported terminal found to show the TLP report');
-    }
-
     destroy() {
-        this._destroyed = true;
+        this._cancellable.cancel();
         if (this._timeoutId) {
             GLib.source_remove(this._timeoutId);
             this._timeoutId = null;

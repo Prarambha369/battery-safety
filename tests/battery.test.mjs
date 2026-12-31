@@ -1,10 +1,13 @@
 // Run with: node --test tests/
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
 
 import {
     pickBattery, parseBattery, matchPreset, normaliseThresholds,
-    buildApplyArgv, formatRange, isValidBatteryName, APPLY_SCRIPT,
+    buildApplyArgv, formatRange, HELPER_PATH,
 } from '../lib/battery.js';
 
 // Real values from a laptop with a stop-only threshold and charge_* attributes.
@@ -101,41 +104,18 @@ test('normaliseThresholds', () => {
     assert.throws(() => normaliseThresholds(1.5, 80, true), /whole/);
 });
 
-test('battery names are restricted', () => {
-    assert.ok(isValidBatteryName('BAT0'));
-    assert.ok(isValidBatteryName('CMB1'));
-    assert.ok(!isValidBatteryName('BAT0; reboot'));
-    assert.ok(!isValidBatteryName('../BAT0'));
-    assert.ok(!isValidBatteryName(''));
-    assert.ok(isValidBatteryName('macsmc-battery'), 'Apple Silicon battery name');
-    assert.ok(!isValidBatteryName('-BAT0'), 'leading hyphen looks like an option');
-    assert.ok(!isValidBatteryName('a'.repeat(17)));
-    assert.throws(() => buildApplyArgv(40, 80, 'BAT0 x'), /Invalid battery/);
+const HELPER = fileURLToPath(new URL('../helper/battery-safety-helper', import.meta.url));
+
+test('pkexec runs the installed helper with two numbers', () => {
+    assert.deepEqual(buildApplyArgv(40, 80), ['pkexec', HELPER_PATH, '40', '80']);
+    const policy = readFileSync(new URL('../helper/io.github.prarambha369.battery-safety.policy', import.meta.url), 'utf8');
+    assert.ok(policy.includes(`>${HELPER_PATH}<`));
 });
 
-test('buildApplyArgv passes values as arguments, not in the script', () => {
-    const argv = buildApplyArgv(40, 80, 'BAT0');
-    assert.deepEqual(argv.slice(0, 3), ['pkexec', '/bin/sh', '-c']);
-    assert.equal(argv[3], APPLY_SCRIPT);
-    assert.deepEqual(argv.slice(4), ['battery-safety', '40', '80', 'BAT0']);
-    assert.ok(!APPLY_SCRIPT.includes('${'), 'script must not contain JS interpolation');
-});
-
-test('APPLY_SCRIPT only persists thresholds after tlp accepted them', () => {
-    const setcharge = APPLY_SCRIPT.indexOf('tlp setcharge');
-    const write = APPLY_SCRIPT.indexOf('> /etc/tlp.d/99-battery-safety.conf');
-    assert.ok(setcharge > 0 && write > 0);
-    assert.ok(setcharge < write, 'a failed setcharge must not leave a new drop-in behind');
-    assert.match(APPLY_SCRIPT, /^set -eu/);
-});
-
-test('APPLY_SCRIPT writes TLP config keys with BAT0/BAT1 qualifiers only', () => {
-    // TLP ignores qualifiers such as _BATT or _CMB0 in its config.
-    assert.match(APPLY_SCRIPT, /batdrv_select_battery "\$b"/, 'asks TLP for the key');
-    assert.match(APPLY_SCRIPT, /case "\$k" in BAT0\|BAT1\) ;;/, 'only accepts BAT0/BAT1 from TLP');
-    assert.match(APPLY_SCRIPT, /case "\$b" in BAT1\) k=BAT1;; \*\) k=BAT0;; esac/, 'name fallback');
-    assert.match(APPLY_SCRIPT, /STOP_CHARGE_THRESH_\$k=\$e/);
-    assert.ok(!/THRESH_\$b/.test(APPLY_SCRIPT));
+test('helper rejects bad input before doing anything', () => {
+    for (const args of [[], ['40'], ['40', '80', 'BAT0'], ['80', '40'], ['80', '80'],
+        ['0', '101'], ['-1', '80'], ['4; id', '80'], ['', '80'], ['40', '0080']])
+        assert.equal(spawnSync('sh', [HELPER, ...args]).status, 2, args.join(' '));
 });
 
 test('formatRange', () => {
