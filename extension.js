@@ -62,9 +62,12 @@ async function readBattery(name) {
 }
 
 async function run(argv, cancellable) {
+    let cancelId = 0;
     try {
         const proc = Gio.Subprocess.new(argv,
             Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE);
+        // Closes a pending password prompt; a helper already running as root finishes.
+        cancelId = cancellable.connect(() => proc.force_exit());
         const [stdout, stderr] = await proc.communicate_utf8_async(null, cancellable);
         return {
             ok: proc.get_successful(), status: proc.get_exit_status(),
@@ -72,6 +75,9 @@ async function run(argv, cancellable) {
         };
     } catch (e) {
         return {ok: false, status: -1, stdout: '', stderr: e.message};
+    } finally {
+        if (cancelId)
+            cancellable.disconnect(cancelId);
     }
 }
 

@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
 
 import {
     pickBattery, parseBattery, matchPreset, normaliseThresholds,
@@ -103,7 +104,7 @@ test('normaliseThresholds', () => {
     assert.throws(() => normaliseThresholds(1.5, 80, true), /whole/);
 });
 
-const HELPER = new URL('../helper/battery-safety-helper', import.meta.url).pathname;
+const HELPER = fileURLToPath(new URL('../helper/battery-safety-helper', import.meta.url));
 
 test('pkexec runs the installed helper with two numbers', () => {
     assert.deepEqual(buildApplyArgv(40, 80), ['pkexec', HELPER_PATH, '40', '80']);
