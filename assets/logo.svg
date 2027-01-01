@@ -1,24 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
   <title>Battery Safety</title>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2ec27e"/>
-      <stop offset="1" stop-color="#1a7f5a"/>
-    </linearGradient>
-    <linearGradient id="charge" x1="0" y1="1" x2="0" y2="0">
-      <stop offset="0" stop-color="#8ff0a4"/>
-      <stop offset="1" stop-color="#c0f5cb"/>
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#33d17a"/>
+      <stop offset="1" stop-color="#2ec27e"/>
     </linearGradient>
   </defs>
-  <rect width="256" height="256" rx="56" fill="url(#bg)"/>
-  <!-- shield -->
-  <path d="M128 34 54 62v52c0 50 31 89 74 104 43-15 74-54 74-104V62L128 34Z"
-        fill="#ffffff" fill-opacity=".14" stroke="#ffffff" stroke-width="10" stroke-linejoin="round"/>
-  <!-- battery body -->
-  <rect x="98" y="84" width="60" height="100" rx="10" fill="none" stroke="#ffffff" stroke-width="9"/>
-  <rect x="114" y="70" width="28" height="14" rx="4" fill="#ffffff"/>
-  <!-- charge held at 80% -->
-  <rect x="109" y="111" width="38" height="62" rx="4" fill="url(#charge)"/>
-  <!-- limit line -->
-  <path d="M88 103h80" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-dasharray="2 9"/>
+  <!-- tile: front face over a darker edge, as in Adwaita app icons -->
+  <rect x="16" y="28" width="224" height="212" rx="48" fill="#1f8a55"/>
+  <rect x="16" y="16" width="224" height="212" rx="48" fill="url(#face)"/>
+  <!-- battery, held at 80% -->
+  <rect x="82" y="44" width="40" height="20" rx="6" fill="#ffffff"/>
+  <rect x="54" y="56" width="96" height="148" rx="18" fill="#ffffff"/>
+  <rect x="68" y="70" width="68" height="120" rx="8" fill="#26a269"/>
+  <rect x="76" y="100" width="52" height="82" rx="4" fill="#8ff0a4"/>
+  <!-- shield emblem, cut out of the battery by a face-coloured edge -->
+  <path d="M168 106 212 122v34c0 28-18 48-44 58-26-10-44-30-44-58v-34l44-16Z"
+        fill="#ffffff" stroke="#2fc47d" stroke-width="12" stroke-linejoin="round" paint-order="stroke"/>
+  <path d="m148 158 14 14 26-28" fill="none" stroke="#26a269" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

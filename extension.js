@@ -7,14 +7,14 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import {QuickMenuToggle, SystemIndicator} from 'resource:///org/gnome/shell/ui/quickSettings.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {
-    PRESETS, START_VALUES, STOP_VALUES, SYSFS_ATTRS,
+    PRESETS, SYSFS_ATTRS, TLP_PATHS, HELPER_PATH, OVERRIDE_MARKER,
     pickBattery, parseBattery, matchPreset, normaliseThresholds,
-    buildApplyArgv, formatRange, OVERRIDE_MARKER, HELPER_PATH,
+    buildApplyArgv, formatRange, toggleTarget, explainFailure,
 } from './lib/battery.js';
 
 Gio._promisify(Gio.File.prototype, 'load_contents_async');
@@ -23,7 +23,6 @@ Gio._promisify(Gio.Subprocess.prototype, 'communicate_utf8_async');
 
 const POWER_SUPPLY = '/sys/class/power_supply';
 const TITLE = 'Battery Safety';
-const SETUP_URL = 'https://github.com/Prarambha369/battery-safety#one-time-setup';
 
 async function readText(path) {
     try {
@@ -82,30 +81,38 @@ async function run(argv, cancellable) {
 }
 
 const BatterySafetyIndicator = GObject.registerClass(
-class BatterySafetyIndicator extends PanelMenu.Button {
+class BatterySafetyIndicator extends SystemIndicator {
     _init(extension) {
-        super._init(0.0, TITLE);
+        super._init();
 
         this._extension = extension;
         this._settings = extension.getSettings();
         this._battery = null;
         this._state = null;
         this._busy = false;
-        this._helperInstalled = false;
+        this._setup = {tlp: false, helper: false};
         this._cancellable = new Gio.Cancellable();
 
-        this._gicons = {
-            protected: Gio.FileIcon.new(extension.dir.resolve_relative_path('icons/battery-safety-symbolic.svg')),
-            unprotected: Gio.FileIcon.new(extension.dir.resolve_relative_path('icons/battery-safety-off-symbolic.svg')),
-        };
-        this._icon = new St.Icon({gicon: this._gicons.protected, style_class: 'system-status-icon'});
-        this.add_child(this._icon);
+        this._gicon = Gio.FileIcon.new(
+            extension.dir.resolve_relative_path('icons/battery-safety-symbolic.svg'));
 
+        // Top bar icon, shown only while a limit is active.
+        this._panelIcon = this._addIndicator();
+        this._panelIcon.gicon = this._gicon;
+        this._panelIcon.visible = false;
+
+        this._toggle = new QuickMenuToggle({title: 'Charge Limit', gicon: this._gicon, toggleMode: false});
+        this._toggle.connect('clicked', () => this._onToggleClicked());
         this._buildMenu();
+        this.quickSettingsItems.push(this._toggle);
 
-        this._settingsChangedId = this._settings.connect('changed::refresh-interval',
-            () => this._scheduleRefresh());
-        this._menuOpenId = this.menu.connect('open-state-changed', (_menu, open) => {
+        this._settingsChangedId = this._settings.connect('changed', (_s, key) => {
+            if (key === 'refresh-interval')
+                this._scheduleRefresh();
+            else
+                this._render();
+        });
+        this._menuOpenId = this._toggle.menu.connect('open-state-changed', (_menu, open) => {
             if (open)
                 this._refresh();
         });
@@ -115,55 +122,44 @@ class BatterySafetyIndicator extends PanelMenu.Button {
     }
 
     _buildMenu() {
-        this._headerItem = new PopupMenu.PopupMenuItem(TITLE, {reactive: false, can_focus: false});
-        this._headerItem.label.add_style_class_name('battery-safety-header');
-        this.menu.addMenuItem(this._headerItem);
-
-        this._chargeItem = this._infoItem();
-        this._healthItem = this._infoItem();
-        this._tempItem = this._infoItem();
-        this._cyclesItem = this._infoItem();
-
-        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('Charge limit'));
-
-        this._limitItem = this._infoItem();
-
-        this._setupItem = new PopupMenu.PopupMenuItem('Helper not installed: open setup guide');
-        this._setupItem.visible = false;
-        this._setupItem.connect('activate', () => Gio.AppInfo.launch_default_for_uri(
-            SETUP_URL, global.create_app_launch_context(0, -1)));
-        this.menu.addMenuItem(this._setupItem);
+        const menu = this._toggle.menu;
+        menu.setHeader(this._gicon, 'Charge Limit', '');
 
         this._presetItems = new Map();
-        for (const preset of PRESETS) {
+        for (const preset of [...PRESETS, {id: 'custom', label: 'Custom'}]) {
             const item = new PopupMenu.PopupMenuItem(preset.label);
-            item.connect('activate', () => this._apply(preset.start, preset.stop, preset.label));
-            this.menu.addMenuItem(item);
+            item.label.x_expand = true;
+            item._range = new St.Label({style_class: 'battery-safety-range'});
+            item.add_child(item._range);
+            item.connect('activate', () => {
+                const t = preset.id === 'custom' ? this._customTarget() : preset;
+                this._apply(t.start, t.stop, t.label);
+            });
+            menu.addMenuItem(item);
             this._presetItems.set(preset.id, item);
         }
 
-        this._startMenu = new PopupMenu.PopupSubMenuMenuItem('Start charging at');
-        for (const value of START_VALUES) {
-            const item = new PopupMenu.PopupMenuItem(`${value}%`);
-            item.connect('activate', () => this._apply(value, this._state?.stop ?? 100));
-            this._startMenu.menu.addMenuItem(item);
-        }
-        this.menu.addMenuItem(this._startMenu);
+        this._setupItem = new PopupMenu.PopupMenuItem('');
+        this._setupItem.connect('activate', () => this._openPreferences());
+        menu.addMenuItem(this._setupItem);
 
-        this._stopMenu = new PopupMenu.PopupSubMenuMenuItem('Stop charging at');
-        for (const value of STOP_VALUES) {
-            const item = new PopupMenu.PopupMenuItem(`${value}%`);
-            item.connect('activate', () => this._apply(this._state?.start ?? 0, value));
-            this._stopMenu.menu.addMenuItem(item);
-        }
-        this.menu.addMenuItem(this._stopMenu);
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        this._detailsItem = new PopupMenu.PopupMenuItem('', {reactive: false, can_focus: false});
+        this._detailsItem.add_style_class_name('battery-safety-info');
+        menu.addMenuItem(this._detailsItem);
+
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        menu.addAction('Battery Safety Settings', () => this._openPreferences());
     }
 
-    _infoItem() {
-        const item = new PopupMenu.PopupMenuItem('', {reactive: false, can_focus: false});
-        item.add_style_class_name('battery-safety-info');
-        this.menu.addMenuItem(item);
-        return item;
+    _customTarget() {
+        return toggleTarget('custom',
+            this._settings.get_int('custom-start'), this._settings.get_int('custom-stop'));
+    }
+
+    _openPreferences() {
+        Main.panel.statusArea.quickSettings.menu.close();
+        this._extension.openPreferences();
     }
 
     _scheduleRefresh() {
@@ -184,71 +180,113 @@ class BatterySafetyIndicator extends PanelMenu.Button {
             if (!this._battery)
                 this._battery = await findBattery();
             const state = this._battery ? await readBattery(this._battery) : null;
-            const helperInstalled = await readText(HELPER_PATH) !== undefined;
             if (this._cancellable.is_cancelled() || generation !== this._refreshGeneration)
                 return;
             this._state = state;
-            this._helperInstalled = helperInstalled;
+            this._setup = {
+                tlp: TLP_PATHS.some(p => GLib.file_test(p, GLib.FileTest.EXISTS)),
+                helper: GLib.file_test(HELPER_PATH, GLib.FileTest.EXISTS),
+            };
             this._render();
         } catch (e) {
             console.error(`${TITLE}: refresh failed: ${e}`);
         }
     }
 
-    _render() {
+    // Why limits cannot be changed right now, or null when they can.
+    _blocker() {
         const s = this._state;
-        this._setupItem.visible = !this._helperInstalled;
-        if (!s) {
-            this._chargeItem.label.text = 'No battery found';
-            for (const item of [this._healthItem, this._tempItem, this._cyclesItem])
-                item.visible = false;
-            this._limitItem.label.text = 'Charge limit: unavailable';
-            this._setControlsSensitive(false);
-            this._icon.gicon = this._gicons.unprotected;
+        if (!s)
+            return {short: 'No battery', long: 'No laptop battery found'};
+        if (!s.supportsStop)
+            return {short: 'Not supported', long: 'This laptop does not support charge limits'};
+        if (!this._setup.tlp)
+            return {short: 'Setup needed', long: 'Install TLP to change limits', setup: true};
+        if (!this._setup.helper)
+            return {short: 'Setup needed', long: 'Finish setup to change limits', setup: true};
+        return null;
+    }
+
+    _render() {
+        if (!this._settings)
             return;
+        const s = this._state;
+        const blocker = this._blocker();
+        const supportsStart = s?.supportsStart ?? true;
+        const active = s ? matchPreset(s.start, s.stop, supportsStart) : null;
+        const custom = this._customTarget();
+        const isLimited = !!s?.supportsStop && s.stop !== null && s.stop < 100;
+
+        for (const [id, item] of this._presetItems) {
+            const p = id === 'custom' ? custom : PRESETS.find(x => x.id === id);
+            item._range.text = formatRange(p.start, p.stop, supportsStart);
+            const current = active ? active.id === id
+                : id === 'custom' && isLimited && s.stop === custom.stop &&
+                  (!supportsStart || s.start === custom.start);
+            item.setOrnament(current ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
+            item.setSensitive(!blocker && !this._busy);
         }
+        this._presetItems.get('custom').visible = !blocker;
 
-        const pct = s.capacity !== null ? `${s.capacity}%` : '—';
-        this._chargeItem.label.text = `Charge: ${pct} · ${s.status}`;
+        this._setupItem.visible = !!blocker?.setup;
+        if (blocker?.setup)
+            this._setupItem.label.text = `${blocker.long}: open setup`;
 
-        this._healthItem.visible = s.health !== null;
-        if (s.health !== null)
-            this._healthItem.label.text = `Health: ${s.health.toFixed(1)}%`;
+        this._toggle.checked = !blocker && isLimited;
+        let subtitle;
+        if (this._busy)
+            subtitle = 'Applying…';
+        else if (blocker)
+            subtitle = blocker.short;
+        else if (!isLimited)
+            subtitle = 'Off';
+        else
+            subtitle = active?.label ?? formatRange(s.start, s.stop, supportsStart);
+        this._toggle.subtitle = subtitle;
+        this._panelIcon.visible = this._toggle.checked;
 
-        this._tempItem.visible = s.temperature !== null;
-        if (s.temperature !== null)
-            this._tempItem.label.text = `Temperature: ${s.temperature.toFixed(1)} °C`;
+        let header;
+        if (!s)
+            header = blocker.long;
+        else if (!s.supportsStop)
+            header = blocker.long;
+        else
+            header = isLimited ? `Charging ${formatRange(s.start, s.stop, supportsStart)}` : 'Charging to 100%';
+        this._toggle.menu.setHeader(this._gicon, 'Charge Limit', header);
 
-        this._cyclesItem.visible = s.cycles !== null;
-        if (s.cycles !== null)
-            this._cyclesItem.label.text = `Cycles: ${s.cycles}`;
-
-        this._limitItem.label.text = `Current limit: ${formatRange(s.start, s.stop, s.supportsStart)}`;
-        this._setControlsSensitive(s.supportsStop);
-        this._startMenu.visible = s.supportsStart;
-
-        const active = matchPreset(s.start, s.stop, s.supportsStart);
-        for (const preset of PRESETS) {
-            const item = this._presetItems.get(preset.id);
-            item.setOrnament(active?.id === preset.id
-                ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
-            item.label.text = `${preset.label} (${formatRange(preset.start, preset.stop, s.supportsStart)})`;
-        }
-
-        const isProtected = s.supportsStop && s.stop !== null && s.stop < 100;
-        this._icon.gicon = isProtected ? this._gicons.protected : this._gicons.unprotected;
+        const details = [];
+        if (s?.capacity !== null && s?.capacity !== undefined)
+            details.push(`Battery ${s.capacity}%, ${s.status.toLowerCase()}`);
+        if (s?.health !== null && s?.health !== undefined)
+            details.push(`Health ${s.health.toFixed(0)}%`);
+        if (s?.temperature !== null && s?.temperature !== undefined)
+            details.push(`${s.temperature.toFixed(0)} °C`);
+        if (s?.cycles)
+            details.push(`${s.cycles} cycles`);
+        this._detailsItem.visible = details.length > 0;
+        this._detailsItem.label.text = details.join(' · ');
     }
 
-    _setControlsSensitive(supported) {
-        const sensitive = supported && this._helperInstalled && !this._busy;
-        for (const item of this._presetItems.values())
-            item.setSensitive(sensitive);
-        this._startMenu.setSensitive(sensitive);
-        this._stopMenu.setSensitive(sensitive);
+    _onToggleClicked() {
+        if (this._busy)
+            return;
+        const blocker = this._blocker();
+        if (blocker?.setup) {
+            this._openPreferences();
+        } else if (!blocker) {
+            if (this._toggle.checked) {
+                const full = PRESETS.find(p => p.id === 'full');
+                this._apply(full.start, full.stop, full.label);
+            } else {
+                const t = toggleTarget(this._settings.get_string('preset'),
+                    this._settings.get_int('custom-start'), this._settings.get_int('custom-stop'));
+                this._apply(t.start, t.stop, t.label);
+            }
+        }
     }
 
-    async _apply(start, stop, label = null) {
-        if (this._busy || !this._state)
+    async _apply(start, stop, label) {
+        if (this._busy || !this._state || this._blocker())
             return;
 
         let values, argv;
@@ -256,12 +294,12 @@ class BatterySafetyIndicator extends PanelMenu.Button {
             values = normaliseThresholds(start, stop, this._state.supportsStart);
             argv = buildApplyArgv(values.start, values.stop);
         } catch (e) {
-            Main.notify(TITLE, e.message);
+            Main.notify(TITLE, `${e.message}. Change the custom limit in Battery Safety settings.`);
             return;
         }
 
         this._busy = true;
-        this._setControlsSensitive(false);
+        this._render();
         const result = await run(argv, this._cancellable);
         this._busy = false;
         if (this._cancellable.is_cancelled())
@@ -269,13 +307,14 @@ class BatterySafetyIndicator extends PanelMenu.Button {
 
         if (result.ok) {
             const range = formatRange(values.start, values.stop, this._state.supportsStart);
-            const msg = label ? `${label} mode: charging ${range}` : `Charge limit set: ${range}`;
+            const msg = values.stop < 100 ? `${label}: charging ${range}` : 'Limit off: charging to 100%';
             Main.notify(TITLE, result.stdout.includes(OVERRIDE_MARKER)
-                ? `${msg}. Applied until reboot: /etc/tlp.conf sets its own thresholds, which take precedence.`
+                ? `${msg}. This lasts until you restart, because /etc/tlp.conf sets its own limits.`
                 : msg);
-        } else if (result.status !== 126) { // 126: password prompt dismissed
-            const detail = result.stderr.trim().split('\n').pop() || `exit status ${result.status}`;
-            Main.notify(TITLE, `Could not change charge limit: ${detail}`);
+        } else {
+            const msg = explainFailure(result);
+            if (msg)
+                Main.notify(TITLE, msg);
         }
         await this._refresh();
     }
@@ -291,10 +330,11 @@ class BatterySafetyIndicator extends PanelMenu.Button {
             this._settingsChangedId = null;
         }
         if (this._menuOpenId) {
-            this.menu.disconnect(this._menuOpenId);
+            this._toggle.menu.disconnect(this._menuOpenId);
             this._menuOpenId = null;
         }
         this._settings = null;
+        this.quickSettingsItems.forEach(item => item.destroy());
         super.destroy();
     }
 });
@@ -302,7 +342,7 @@ class BatterySafetyIndicator extends PanelMenu.Button {
 export default class BatterySafetyExtension extends Extension {
     enable() {
         this._indicator = new BatterySafetyIndicator(this);
-        Main.panel.addToStatusArea(this.uuid, this._indicator);
+        Main.panel.statusArea.quickSettings.addExternalIndicator(this._indicator);
     }
 
     disable() {

@@ -1,12 +1,5 @@
 <p align="center">
-  <img src="assets/logo.svg" width="112" alt="Battery Safety logo">
-</p>
-
-<h1 align="center">Battery Safety</h1>
-
-<p align="center">
-  Charge limits for your laptop battery, one click from the GNOME top bar.<br>
-  Powered by <a href="https://linrunner.de/tlp/">TLP</a>.
+  <img src="assets/banner.png" alt="Battery Safety: charge limits for your laptop battery, right in GNOME Quick Settings">
 </p>
 
 <p align="center">
@@ -16,23 +9,28 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshot.png" width="400" alt="Battery Safety menu open in the GNOME top bar, showing charge 79%, health 76.3% and the Conservation preset active">
+  <img src="assets/screenshots/menu.png" width="420" alt="The Charge Limit menu in GNOME Quick Settings with Conservation checked and battery details below">
 </p>
 
----
+Keeping a lithium-ion battery between roughly 20% and 80% instead of at 100% slows its wear considerably, which matters most for laptops that stay plugged in. Battery Safety adds a **Charge Limit** toggle to GNOME's Quick Settings, powered by [TLP](https://linrunner.de/tlp/).
 
-Keeping a lithium-ion battery between roughly 20% and 80% instead of at 100% slows its wear considerably, which matters most for laptops that stay plugged in. Battery Safety puts that control in your top bar.
+**New here? Read the [guide](docs/GUIDE.md)**: install, setup, each preset, troubleshooting and uninstall, with pictures.
 
 ## Features
 
-- **One-click presets**: *Conservation* (40–80%), *Balanced* (20–90%) and *Full Charge* (0–100%). The active preset shows a check mark.
-- **Custom limits**: choose any start and stop threshold your hardware supports.
+- **A Quick Settings toggle**: on holds the battery at your favourite preset, off charges to 100%. A small top-bar icon shows while a limit is on.
+- **Presets in the toggle's menu**: *Conservation* (40–80%), *Balanced* (20–90%) and *Full Charge* (0–100%), plus *Custom*.
+- **Your own limit**: set any start and stop value in the preferences window.
 - **Honest status**: shows the thresholds your firmware is actually using, read directly from the kernel. It doesn't assume the last button you pressed took effect.
 - **Battery health at a glance**: charge, health (current vs. design capacity), and, where your battery reports them, temperature and cycle count.
-- **Survives reboots**: limits are saved to a TLP drop-in file, so they stay in place after a restart.
+- **Survives reboots**: limits are saved to a TLP drop-in file.
+- **Clear setup**: if TLP or the helper is missing, the toggle says "Setup needed" and the preferences tell you exactly what to install.
 - **Password-protected changes** through polkit, with no background daemons and no polling of external commands.
-- **Works with stop-only hardware**: if your laptop only supports a stop threshold, the start-threshold controls are hidden automatically.
-- The tray icon shows whether a limit is active: a partly filled battery when protected, an empty outline when charging to 100%.
+- **Works with stop-only hardware**: if your laptop only supports a stop threshold, the start value is ignored.
+
+### Compared with GNOME's *Preserve Battery Health*
+
+GNOME Settings has a built-in on/off option on some laptops. Battery Safety is for you if you want to choose the exact values, switch presets in one click, see health and cycle count, or your laptop does not show GNOME's option. Use one or the other, not both.
 
 ## Requirements
 
@@ -90,7 +88,7 @@ sudo install -D -m 755 helper/battery-safety-helper /usr/local/libexec/battery-s
 sudo install -D -m 644 helper/io.github.prarambha369.battery-safety.policy /usr/share/polkit-1/actions/io.github.prarambha369.battery-safety.policy
 ```
 
-Until the helper is installed, the menu shows your battery status, the limit buttons are greyed out, and a menu item links here. Open the menu again after installing.
+Until the helper is installed, the menu shows your battery status, the toggle says *Setup needed*, and the preferences link to these steps. Open Quick Settings again after installing. The [guide](docs/GUIDE.md#2-one-time-setup) also shows how to install TLP on each distribution.
 
 To remove it:
 
@@ -104,15 +102,17 @@ sudo rm /usr/local/libexec/battery-safety-helper /usr/share/polkit-1/actions/io.
 |---|---|
 | Reading status | Reads `/sys/class/power_supply/BAT*/`. No root access and no subprocesses. |
 | Changing a limit | Runs the helper with `pkexec`. It calls `tlp setcharge START STOP`, so the change applies immediately, then writes `/etc/tlp.d/99-battery-safety.conf` so it persists. On laptops with two batteries, TLP's first battery is the one changed. |
-| Undoing it | Choose *Full Charge* in the menu, then optionally delete `/etc/tlp.d/99-battery-safety.conf`. If you have your own thresholds configured in TLP, delete the file and run `sudo tlp setcharge` (no arguments) to apply them. With no other thresholds configured, there is nothing for TLP to restore and many laptops keep the last limit even across reboots, so choose *Full Charge* first, or run `sudo tlp fullcharge` while on AC power. |
+| Undoing it | Turn the toggle off (or choose *Full Charge*), then optionally delete `/etc/tlp.d/99-battery-safety.conf`. If you have your own thresholds configured in TLP, delete the file and run `sudo tlp setcharge` (no arguments) to apply them. With no other thresholds configured, there is nothing for TLP to restore and many laptops keep the last limit even across reboots, so choose *Full Charge* first, or run `sudo tlp fullcharge` while on AC power. |
 
 > [!NOTE]
 > TLP reads `/etc/tlp.conf` **after** the drop-in directory. If you have uncommented `START_CHARGE_THRESH_*` / `STOP_CHARGE_THRESH_*` lines there, they win at the next boot. Battery Safety detects this and tells you the change is only active until reboot.
 
 ## Settings
 
+Open **Battery Safety Settings** from the toggle's menu to choose what the toggle turns on and to set a custom limit. One hidden setting remains:
+
 ```sh
-# How often the menu refreshes, in seconds (default 30; it also refreshes whenever you open it)
+# How often the menu refreshes, in seconds (default 30; it also refreshes whenever you open the menu)
 gsettings --schemadir ~/.local/share/gnome-shell/extensions/battery-safety@misterbashyal/schemas \
   set org.gnome.shell.extensions.battery-safety refresh-interval 60
 ```

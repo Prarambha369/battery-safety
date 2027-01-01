@@ -1,7 +1,4 @@
-.battery-safety-header {
-    font-weight: bold;
-}
-
+.battery-safety-range,
 .battery-safety-info {
     font-feature-settings: "tnum";
 }

@@ -6,5 +6,24 @@
       <default>30</default>
       <summary>Seconds between battery status updates</summary>
     </key>
+    <key name="preset" type="s">
+      <choices>
+        <choice value="conservation"/>
+        <choice value="balanced"/>
+        <choice value="custom"/>
+      </choices>
+      <default>'conservation'</default>
+      <summary>What the Quick Settings toggle turns on</summary>
+    </key>
+    <key name="custom-start" type="i">
+      <range min="0" max="99"/>
+      <default>50</default>
+      <summary>Custom limit: start charging below this percentage</summary>
+    </key>
+    <key name="custom-stop" type="i">
+      <range min="1" max="100"/>
+      <default>85</default>
+      <summary>Custom limit: stop charging at this percentage</summary>
+    </key>
   </schema>
 </schemalist>
