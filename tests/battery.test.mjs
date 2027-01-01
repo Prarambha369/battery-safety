@@ -130,6 +130,7 @@ test('toggleTarget', () => {
     assert.deepEqual(toggleTarget('custom', 55, 85), {id: 'custom', label: 'Custom', start: 55, stop: 85});
     assert.equal(toggleTarget('full', 0, 0).id, 'conservation', 'off is never the on target');
     assert.equal(toggleTarget('bogus', 0, 0).id, 'conservation');
+    assert.equal(toggleTarget('custom', 50, 100).id, 'conservation', 'custom 100% is not a limit');
 });
 
 test('explainFailure', () => {

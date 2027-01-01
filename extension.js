@@ -232,7 +232,7 @@ class BatterySafetyIndicator extends SystemIndicator {
         if (blocker?.setup)
             this._setupItem.label.text = `${blocker.long}: open setup`;
 
-        this._toggle.checked = !blocker && isLimited;
+        this._toggle.checked = isLimited;
         let subtitle;
         if (this._busy)
             subtitle = 'Applying…';
@@ -267,10 +267,15 @@ class BatterySafetyIndicator extends SystemIndicator {
         this._detailsItem.label.text = details.join(' · ');
     }
 
-    _onToggleClicked() {
+    async _onToggleClicked() {
         if (this._busy)
             return;
-        const blocker = this._blocker();
+        let blocker = this._blocker();
+        if (blocker?.setup) {
+            // The user may have just finished setup.
+            await this._refresh();
+            blocker = this._blocker();
+        }
         if (blocker?.setup) {
             this._openPreferences();
         } else if (!blocker) {

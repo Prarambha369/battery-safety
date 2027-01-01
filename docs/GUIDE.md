@@ -15,7 +15,7 @@ Battery Safety stops your laptop from charging to 100% all the time, which helps
 You need GNOME 45 or newer on a laptop that supports charge limits. To check, run:
 
 ```sh
-ls /sys/class/power_supply/BAT*/charge_control_end_threshold
+ls /sys/class/power_supply/*/charge_*_threshold
 ```
 
 If that prints a file name, your laptop supports it. Many ThinkPad, ASUS, Dell, Framework, Huawei, Lenovo, Samsung and System76 models do. See [TLP's list](https://linrunner.de/tlp/settings/bc-vendors.html).
