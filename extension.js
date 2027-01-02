@@ -102,7 +102,7 @@ class BatterySafetyIndicator extends SystemIndicator {
         this._panelIcon.visible = false;
 
         this._toggle = new QuickMenuToggle({title: 'Charge Limit', gicon: this._gicon, toggleMode: false});
-        this._toggle.connect('clicked', () => this._onToggleClicked());
+        this._clickedId = this._toggle.connect('clicked', () => this._onToggleClicked());
         this._buildMenu();
         this.quickSettingsItems.push(this._toggle);
 
@@ -112,7 +112,8 @@ class BatterySafetyIndicator extends SystemIndicator {
             else
                 this._render();
         });
-        this._menuOpenId = this._toggle.menu.connect('open-state-changed', (_menu, open) => {
+        // The whole Quick Settings menu, so setup changes show as soon as it opens.
+        this._menuOpenId = Main.panel.statusArea.quickSettings.menu.connect('open-state-changed', (_menu, open) => {
             if (open)
                 this._refresh();
         });
@@ -153,8 +154,10 @@ class BatterySafetyIndicator extends SystemIndicator {
     }
 
     _customTarget() {
-        return toggleTarget('custom',
-            this._settings.get_int('custom-start'), this._settings.get_int('custom-stop'));
+        return {
+            id: 'custom', label: 'Custom',
+            start: this._settings.get_int('custom-start'), stop: this._settings.get_int('custom-stop'),
+        };
     }
 
     _openPreferences() {
@@ -337,9 +340,10 @@ class BatterySafetyIndicator extends SystemIndicator {
             this._settingsChangedId = null;
         }
         if (this._menuOpenId) {
-            this._toggle.menu.disconnect(this._menuOpenId);
+            Main.panel.statusArea.quickSettings.menu.disconnect(this._menuOpenId);
             this._menuOpenId = null;
         }
+        this._toggle.disconnect(this._clickedId);
         this._settings = null;
         this.quickSettingsItems.forEach(item => item.destroy());
         super.destroy();
