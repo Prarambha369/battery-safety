@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.3: 2027-01
+
+- **Quick Settings toggle** replaces the top-bar menu. On holds the battery at your favourite preset, off charges to 100%. The presets are in the toggle's menu, and a small top-bar icon shows while a limit is on.
+- **Preferences window** (libadwaita): choose what the toggle turns on, set a custom start and stop limit, and find the guide, source code and issue tracker.
+- **Clear setup**: when TLP or the helper is missing, the toggle says *Setup needed* and the preferences say what to install. It also checks for TLP before asking for a password.
+- Error messages in plain words.
+- New icon, symbolic icon, banner and screenshots, and a guide at `docs/GUIDE.md`.
+- The *Start charging at* and *Stop charging at* submenus moved into the preferences as the custom limit.
+
 ## v2.2: 2027-01
 
 - No more `sudo`: limits are now set by a root-owned helper that you install once (see the README) and the extension runs with `pkexec`. Required by the extensions.gnome.org review.

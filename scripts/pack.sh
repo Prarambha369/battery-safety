@@ -18,7 +18,7 @@ else
     # GNOME 45+ compiles extension schemas itself, so ship only the XML.
     glib-compile-schemas --strict --dry-run "$ROOT/schemas"
     (CDPATH= cd -- "$ROOT" && zip -qr "$ZIP" \
-        metadata.json extension.js stylesheet.css LICENSE lib icons \
+        metadata.json extension.js prefs.js stylesheet.css LICENSE lib icons \
         schemas/org.gnome.shell.extensions.battery-safety.gschema.xml)
 fi
 

@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 
 import {
     pickBattery, parseBattery, matchPreset, normaliseThresholds,
-    buildApplyArgv, formatRange, HELPER_PATH,
+    buildApplyArgv, formatRange, HELPER_PATH, toggleTarget, explainFailure,
 } from '../lib/battery.js';
 
 // Real values from a laptop with a stop-only threshold and charge_* attributes.
@@ -123,4 +123,20 @@ test('formatRange', () => {
     assert.equal(formatRange(0, 100, true), 'up to 100%');
     assert.equal(formatRange(null, 80, false), 'up to 80%');
     assert.equal(formatRange(null, null, false), 'not supported');
+});
+
+test('toggleTarget', () => {
+    assert.equal(toggleTarget('balanced', 0, 0).stop, 90);
+    assert.deepEqual(toggleTarget('custom', 55, 85), {id: 'custom', label: 'Custom', start: 55, stop: 85});
+    assert.equal(toggleTarget('full', 0, 0).id, 'conservation', 'off is never the on target');
+    assert.equal(toggleTarget('bogus', 0, 0).id, 'conservation');
+    assert.equal(toggleTarget('custom', 50, 100).id, 'conservation', 'custom 100% is not a limit');
+});
+
+test('explainFailure', () => {
+    assert.equal(explainFailure({status: 126, stderr: ''}), null);
+    assert.match(explainFailure({status: 1, stderr: 'TLP is not installed\n'}), /Install the "tlp" package/);
+    assert.match(explainFailure({status: 127, stderr: ''}), /helper is missing/);
+    assert.equal(explainFailure({status: 1, stderr: 'a\nboom\n'}), 'Could not change the charge limit: boom.');
+    assert.equal(explainFailure({status: 3, stderr: ''}), 'Could not change the charge limit (exit status 3).');
 });

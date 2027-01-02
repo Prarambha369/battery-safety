@@ -1,9 +1,17 @@
 {
   "uuid": "battery-safety@misterbashyal",
   "name": "Battery Safety",
-  "description": "Protect your laptop battery with charge limits, one click from the top bar.\n\nChoose a preset (Conservation 40–80%, Balanced 20–90%, Full Charge) or set custom start and stop thresholds. The menu shows the limits your firmware is actually using, along with battery health, and temperature and cycle count when reported. Limits are applied with TLP and persist across reboots.\n\nRequires TLP 1.4+, a laptop whose kernel driver supports charge thresholds, and a small root helper that you install once yourself (see the README). The extension runs it with pkexec.",
-  "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
-  "version-name": "2.2",
+  "description": "Keep your laptop battery healthy by not charging it to 100% all the time.\n\nBattery Safety adds a Charge Limit toggle to Quick Settings. Turn it on to hold the battery at a safer level, and off when you need a full charge for a trip. Its menu has three presets:\n- Conservation: 40 to 80%, best if your laptop stays plugged in\n- Balanced: 20 to 90%, for everyday use\n- Full Charge: up to 100%\nYou can also set your own start and stop values in the preferences.\n\nThe menu shows the limit your laptop is really using, with battery health, temperature and cycle count when reported. Limits stay in place after a restart.\n\nNeeds TLP and a small helper that you install once with two commands (see the guide on GitHub). Until then the extension shows your battery status and tells you what to install. Works on laptops whose kernel supports charge thresholds, including many ThinkPad, ASUS, Dell, Framework, Huawei, Lenovo, Samsung and System76 models.",
+  "shell-version": [
+    "45",
+    "46",
+    "47",
+    "48",
+    "49",
+    "50",
+    "51"
+  ],
+  "version-name": "2.3",
   "url": "https://github.com/Prarambha369/battery-safety",
   "settings-schema": "org.gnome.shell.extensions.battery-safety",
   "donations": {
