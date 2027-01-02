@@ -264,7 +264,9 @@ class BatterySafetyIndicator extends SystemIndicator {
         if (s?.cycles)
             details.push(`${s.cycles} cycles`);
         this._detailsItem.visible = details.length > 0;
-        this._detailsItem.label.text = details.join(' · ');
+        // Two lines: the menu is too narrow for all four details on one.
+        this._detailsItem.label.text = [details.slice(0, 2), details.slice(2)]
+            .filter(d => d.length).map(d => d.join(' · ')).join('\n');
     }
 
     async _onToggleClicked() {

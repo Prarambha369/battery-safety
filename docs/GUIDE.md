@@ -32,7 +32,7 @@ Then log out and back in, and turn on **Battery Safety** in the *Extensions* app
 
 Right after installing, Battery Safety shows your battery status. To *change* the limit it needs two more things, installed once.
 
-![Preferences window listing TLP and the helper as not installed, with a link to this guide](../assets/screenshots/setup.png)
+![Preferences window: TLP installed, the helper not installed yet, and a link to this guide](../assets/screenshots/preferences.png)
 
 **TLP** is the tool that talks to your laptop's battery firmware. Install the `tlp` package:
 
@@ -86,8 +86,6 @@ Limits stay in place after a restart.
 ## 5. Your own limit
 
 Open **Battery Safety Settings** at the bottom of the menu (or the *Extensions* app, then the gear next to Battery Safety).
-
-![Battery Safety preferences: toggle preset, custom limit, and About links](../assets/screenshots/preferences.png)
 
 - **Toggle turns on** picks what the toggle uses: Conservation, Balanced or Custom.
 - **Custom Limit** sets your own start and stop values. Apply them with **Custom** in the Quick Settings menu. The start value must be lower than the stop value.
